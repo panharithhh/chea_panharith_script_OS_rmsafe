@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+import os, sys, csv, json, time, shutil, difflib, pathlib
+trash="/tmp/trash"
+json_log=os.path.join(trash,"trash.jsonl")
+csv_log=os.path.join(trash,"trash.csv")
+pipe_log=os.path.join(trash,"trash.log")
+entries=[]
+if os.path.exists(json_log):
+    with open(json_log,"r",encoding="utf-8") as f:
+        for line in f:
+            try:
+                o=json.loads(line)
+                entries.append((o.get("ts",""), o["original"], o["trash"]))
+            except: pass
+if os.path.exists(csv_log):
+    with open(csv_log,"r",encoding="utf-8",newline="") as f:
+        for row in csv.reader(f):
+            if len(row)>=3: entries.append((row[0], row[1].strip('"'), row[2].strip('"')))
+if os.path.exists(pipe_log):
+    with open(pipe_log,"r",encoding="utf-8") as f:
+        for line in f:
+            if "|" in line:
+                ts,orig,dst=line.rstrip("\n").split("|",2); entries.append((ts,orig,dst))
+# keep only entries whose trash file still exists; newest first
+seen=set(); kept=[]
+for ts,orig,dst in entries:
+    key=(ts,orig,dst)
+    if key in seen: continue
+    seen.add(key)
+    if os.path.exists(dst): kept.append((ts,orig,dst))
+entries=sorted(kept,key=lambda e:e[0])[-500:][::-1]
+if not entries: sys.exit("no trash entries")
+q=" ".join(sys.argv[1:]).strip()
+def score(e):
+    _,orig,_=e
+    b=os.path.basename(orig)
+    if not q: return 1.0
+    s1=2.0 if q.lower() in orig.lower() or q.lower() in b.lower() else 0.0
+    s2=difflib.SequenceMatcher(a=q.lower(), b=b.lower()).ratio()
+    return s1+s2
+pick=None
+if q:
+    ranked=sorted(entries,key=score,reverse=True)
+    if score(ranked[0])>0.8 and (len(ranked)==1 or score(ranked[0])-score(ranked[1])>0.2):
+        pick=ranked[0]
+    else:
+        for i,e in enumerate(ranked[:15],1):
+            print(f"{i}. {e[0]}  {e[1]}")
+        try:
+            idx=int(input("select number: ").strip())
+            if 1<=idx<=15: pick=ranked[idx-1]
+        except: pass
+else:
+    for i,e in enumerate(entries[:15],1):
+        print(f"{i}. {e[0]}  {e[1]}")
+    try:
+        idx=int(input("select number: ").strip())
+        if 1<=idx<=15: pick=entries[idx-1]
+    except: pass
+if pick is None: sys.exit("no selection")
+ts,orig,dst=pick
+pathlib.Path(os.path.dirname(orig)).mkdir(parents=True,exist_ok=True)
+final=orig if not os.path.exists(orig) else f"{orig}.restore.{time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())}"
+shutil.move(dst,final)
+print(final)

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+TRASH_ROOT="/tmp/trash"
+LOG_FILE="$TRASH_ROOT/trash.log"
+command -v fzf >/dev/null
+sel="$(awk -F'|' '{print NR "\t" $1 "\t" $2 "\t" $3}' "$LOG_FILE" | fzf --with-nth=2,3 --delimiter=$'\t' --tac --no-sort)"
+[ -n "$sel" ] || exit 1
+idx="$(cut -f1 <<<"$sel")"
+line="$(sed -n "${idx}p" "$LOG_FILE")"
+IFS='|' read -r ts orig dest <<< "$line"
+[ -e "$dest" ] || { echo "missing: $dest" >&2; exit 1; }
+mkdir -p "$(dirname "$orig")"
+final="$orig"; [ -e "$final" ] && final="${orig}.restore.$(date -u +%Y%m%dT%H%M%SZ)"
+mv -n -- "$dest" "$final"
+echo "$final"

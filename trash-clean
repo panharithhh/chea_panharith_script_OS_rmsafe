@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+TRASH_ROOT="/tmp/trash"
+DAYS="${1:-30}"
+[ -d "$TRASH_ROOT" ] || exit 0
+find "$TRASH_ROOT" -mindepth 1 -mtime +"$DAYS" ! -name "trash.csv" ! -name "trash.jsonl" ! -name "trash.log" -exec rm -rf {} +

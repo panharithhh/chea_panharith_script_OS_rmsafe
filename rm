@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+IFS=$'\n\t'
+TRASH_ROOT="/tmp/trash"
+CSV_LOG="$TRASH_ROOT/trash.csv"
+JSON_LOG="$TRASH_ROOT/trash.jsonl"
+PIPE_LOG="$TRASH_ROOT/trash.log"
+LOG_FORMAT="${LOG_FORMAT:-both}"
+mkdir -p "$TRASH_ROOT"
+: > /dev/null
+[ -f "$PIPE_LOG" ] || : > "$PIPE_LOG"
+[ -f "$CSV_LOG" ]  || : > "$CSV_LOG"
+[ -f "$JSON_LOG" ] || : > "$JSON_LOG"
+
+usage(){ printf "Usage: rm [-r] <file_or_dir>...\n"; }
+
+ALLOW_DIRS=0
+args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -r) ALLOW_DIRS=1;;
+    --) shift; while [ $# -gt 0 ]; do args+=("$1"); shift; done; break;;
+    -*) printf "Error: unsupported flag '%s'\n" "$1" >&2; usage >&2; exit 2;;
+    *) args+=("$1");;
+  esac
+  shift
+done
+[ ${#args[@]} -gt 0 ] || { usage >&2; exit 2; }
+
+csv_escape(){ s=$1; s=${s//\"/\"\"}; printf '"%s"' "$s"; }
+json_escape(){ s=$1; s=${s//\\/\\\\}; s=${s//\"/\\\"}; printf '%s' "$s"; }
+
+for target in "${args[@]}"; do
+  if [ ! -e "$target" ]; then printf "Error: not found: %s\n" "$target" >&2; continue; fi
+  if [ -d "$target" ] && [ $ALLOW_DIRS -eq 0 ]; then printf "Error: '%s' is a directory (use -r)\n" "$target" >&2; continue; fi
+
+  ORIG="$target"; [ "${target:0:1}" = "/" ] || ORIG="$(pwd)/$target"
+  TS=$(date -u +"%Y%m%dT%H%M%SZ")
+  BASE="$(basename "$target")"
+  DEST="$TRASH_ROOT/${BASE}.${TS}.$RANDOM.$$"
+
+  mv -n -- "$target" "$DEST"
+
+  case "$LOG_FORMAT" in
+    csv)
+      printf "%s,%s,%s\n" "$TS" "$(csv_escape "$ORIG")" "$(csv_escape "$DEST")" >> "$CSV_LOG"
+      ;;
+    json)
+      printf '{"ts":"%s","original":"%s","trash":"%s"}\n' "$TS" "$(json_escape "$ORIG")" "$(json_escape "$DEST")" >> "$JSON_LOG"
+      ;;
+    pipe)
+      printf "%s|%s|%s\n" "$TS" "$ORIG" "$DEST" >> "$PIPE_LOG"
+      ;;
+    both|*)
+      printf "%s,%s,%s\n" "$TS" "$(csv_escape "$ORIG")" "$(csv_escape "$DEST")" >> "$CSV_LOG"
+      printf '{"ts":"%s","original":"%s","trash":"%s"}\n' "$TS" "$(json_escape "$ORIG")" "$(json_escape "$DEST")" >> "$JSON_LOG"
+      printf "%s|%s|%s\n" "$TS" "$ORIG" "$DEST" >> "$PIPE_LOG"
+      ;;
+  esac
+  printf "%s -> %s\n" "$ORIG" "$DEST"
+done
